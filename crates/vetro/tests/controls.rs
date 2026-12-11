@@ -74,12 +74,14 @@ fn held_checkbox() -> impl IntoElement {
     )
 }
 
-/// A slider held at 60%, its thumb a clear lens over the track.
-fn held_slider() -> impl IntoElement {
+/// A slider held at 60%, its thumb a clear lens over the track (`lens_scale`: its size; `None`:
+/// the track alone, no thumb).
+fn held_slider_scaled(lens_scale: Option<f32>) -> impl IntoElement {
     let height = 12.;
     let unit = height / slider::TRACK;
     let mut motion = SliderMotion::at(0.6);
     motion.press.x = 1.;
+    motion.set_lens_scale(lens_scale.unwrap_or(1.));
     div()
         .relative()
         .w(px(260.))
@@ -99,6 +101,9 @@ fn held_slider() -> impl IntoElement {
             canvas(
                 |_, _, _| (),
                 move |bounds, _, window, cx| {
+                    if lens_scale.is_none() {
+                        return;
+                    }
                     let (lens, area) = motion.lens(f32::from(bounds.size.width), height);
                     let origin = point(
                         bounds.origin.x - px(slider::MARGIN.0 * unit),
@@ -110,6 +115,10 @@ fn held_slider() -> impl IntoElement {
             .absolute()
             .size_full(),
         )
+}
+
+fn held_slider() -> impl IntoElement {
+    held_slider_scaled(Some(1.))
 }
 
 struct Controls {
@@ -216,6 +225,46 @@ fn dark_controls() {
     let unit = 28. / switch::TRACK.1;
     let p = px_at(&img, 40. + (switch::PAD + switch::KNOB.0 / 2.) * unit, 54.);
     assert!(p[0] > 225, "knob at rest: {p:?}");
+}
+
+struct Held(Option<f32>);
+
+impl Render for Held {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        cx.set_global(GlassPage(Rgb::hex(0xf2f2f5)));
+        div()
+            .size_full()
+            .relative()
+            .child(backdrop(false))
+            .child(div().absolute().left(px(100.)).top(px(300.)).child(held_slider_scaled(self.0)))
+    }
+}
+
+#[test]
+fn a_smaller_lens_scale_holds_a_smaller_lens() {
+    let frame = |scale: Option<f32>, name: &str| {
+        let (mut cx, w) = open(move || Held(scale));
+        let img = cx.capture_screenshot(w).unwrap();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/gallery");
+        std::fs::create_dir_all(&dir).unwrap();
+        img.save(dir.join(format!("{name}.png"))).unwrap();
+        img
+    };
+    let track = frame(None, "slider-senza-lente");
+    // The rows where the held lens (or its shadow) changes the page.
+    let rows = |img: &image::RgbaImage| {
+        (0..img.height())
+            .filter(|&y| {
+                (0..img.width()).any(|x| {
+                    let (a, b) = (img.get_pixel(x, y).0, track.get_pixel(x, y).0);
+                    (0..3).any(|i| (a[i] as i32 - b[i] as i32).abs() > 6)
+                })
+            })
+            .count()
+    };
+    let full = rows(&frame(Some(1.), "slider-lente-intera"));
+    let small = rows(&frame(Some(0.57), "slider-lente-piccola"));
+    assert!(small > 0 && (small as f32) < full as f32 * 0.75, "rows changed: {small} of {full}");
 }
 
 struct One {
