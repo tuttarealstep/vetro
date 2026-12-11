@@ -1,0 +1,76 @@
+---
+import { sitePath } from '../lib/site-path';
+import PreviewImage from './PreviewImage.astro';
+
+interface Props {
+  story: string;
+  title: string;
+  instruction?: string;
+}
+
+const { story, title, instruction } = Astro.props;
+const demoUrl = sitePath(`demos/index.html?demo=${story}`);
+const mediaId = `preview-${story}`;
+---
+
+<section class="preview" aria-label={`${title} live example`} data-wasm-preview>
+  <div class="preview-bar">
+    <div>
+      <h2>Live example</h2>
+      <p>Rust · WebAssembly · WebGPU</p>
+    </div>
+    <a href={demoUrl} target="_blank" rel="noopener" aria-label={`Open ${title} demo in a new tab`} data-demo-link>
+      Open demo <span aria-hidden="true">↗</span>
+    </a>
+  </div>
+  <div class="preview-stage" id={mediaId} data-preview-stage>
+    <PreviewImage story={story} class="preview-poster" alt={`${title} preview rendered by GPUI`} />
+  </div>
+  <div class="preview-controls">
+    {instruction && <p>{instruction}</p>}
+    <button class="button primary preview-toggle" type="button" data-demo-url={demoUrl} data-frame-title={`${title} WebGPU demo`} aria-controls={mediaId} aria-expanded="false" hidden>
+      <span data-toggle-label>Run demo</span>
+      <span data-toggle-icon aria-hidden="true">▷</span>
+    </button>
+  </div>
+</section>
+
+<script>
+  for (const preview of document.querySelectorAll<HTMLElement>('[data-wasm-preview]')) {
+    const stage = preview.querySelector<HTMLElement>('[data-preview-stage]');
+    const button = preview.querySelector<HTMLButtonElement>('[data-demo-url]');
+    const link = preview.querySelector<HTMLAnchorElement>('[data-demo-link]');
+    const label = button?.querySelector('[data-toggle-label]');
+    const icon = button?.querySelector('[data-toggle-icon]');
+    const url = button?.dataset.demoUrl;
+    if (!stage || !button || !label || !icon || !url) continue;
+
+    const media = stage;
+    const demoUrl = new URL(url, location.href);
+    function syncTheme() {
+      const theme = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+      demoUrl.searchParams.set('theme', theme);
+      if (link) link.href = demoUrl.href;
+      media.querySelector('iframe')?.contentWindow?.postMessage({ type: 'vetro-theme', theme }, location.origin);
+    }
+
+    syncTheme();
+    window.addEventListener('vetro-theme-change', syncTheme);
+    button.hidden = false;
+    button.addEventListener('click', () => {
+      const activeFrame = stage.querySelector('iframe');
+      if (activeFrame) {
+        activeFrame.remove();
+      } else {
+        const frame = document.createElement('iframe');
+        frame.title = button.dataset.frameTitle ?? 'WebGPU demo';
+        frame.src = demoUrl.href;
+        frame.addEventListener('load', syncTheme, { once: true });
+        stage.append(frame);
+      }
+      button.setAttribute('aria-expanded', String(!activeFrame));
+      label.textContent = activeFrame ? 'Run demo' : 'Stop demo';
+      icon.textContent = activeFrame ? '▷' : '×';
+    });
+  }
+</script>

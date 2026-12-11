@@ -1,0 +1,71 @@
+---
+import { getCollection } from 'astro:content';
+import PreviewImage from '../components/PreviewImage.astro';
+import SiteLayout from '../layouts/SiteLayout.astro';
+import { docSections } from '../lib/doc-sections';
+import { documentPath, sitePath } from '../lib/site-path';
+
+const components = (await getCollection('docs', ({ data }) => Boolean(data.demo))).sort((a, b) => a.data.order - b.data.order);
+---
+
+<SiteLayout
+  description="Liquid glass components for Rust and GPUI: cards, buttons, controls, menus, fields and toasts drawn by a shader that bends, frosts and tints the window beneath them. Live WebAssembly previews."
+  structuredData={{
+    '@type': 'SoftwareSourceCode',
+    name: 'vetro',
+    description: 'Liquid glass components for GPUI, the Rust UI framework of Zed. A Rust port of Liquid Glass UI.',
+    url: new URL(sitePath(), Astro.site).href,
+    codeRepository: 'https://github.com/tuttarealstep/vetro',
+    programmingLanguage: 'Rust',
+    runtimePlatform: 'GPUI',
+    license: 'https://opensource.org/licenses/MIT',
+    isBasedOn: 'https://liquidglass.onemorethink.dev',
+  }}
+>
+  <main class="site-width home" id="content">
+    <section class="home-hero" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <h1 id="hero-title">Liquid glass<br />for <em>GPUI.</em></h1>
+        <p>Build Rust interfaces with glass that bends, blurs, and tints the scene beneath it.</p>
+        <div class="hero-actions">
+          <a class="button primary" href={documentPath('installation')}>Get started <span aria-hidden="true">→</span></a>
+          <a class="button secondary" href={documentPath('card', true)}>Try a live demo</a>
+        </div>
+      </div>
+      <figure class="hero-art">
+        <PreviewImage story="card" alt="A Vetro glass card refracting blue and coral circles and parallel lines" />
+        <figcaption><code>GlassCard</code><span>Rendered by GPUI in the browser</span></figcaption>
+      </figure>
+    </section>
+
+    <section class="component-index" aria-labelledby="components-title">
+      <div class="index-heading">
+        <h2 id="components-title">Components</h2>
+        <p>Try the same Rust components in WebAssembly.</p>
+      </div>
+      <div class="component-list">
+        <a href={documentPath('card', true)} class="component-link">
+          <PreviewImage story="card" alt="" loading="lazy" />
+          <div><h3>Card</h3><p>A frosted surface with a refractive edge.</p></div>
+          <span aria-hidden="true">→</span>
+        </a>
+        <a href={documentPath('button', true)} class="component-link">
+          <PreviewImage story="button" alt="" loading="lazy" />
+          <div><h3>Button</h3><p>A glass action that responds to the pointer.</p></div>
+          <span aria-hidden="true">→</span>
+        </a>
+      </div>
+      <div class="component-directory">
+        {Object.entries(docSections).map(([group, label]) => {
+          const entries = components.filter((doc) => doc.data.group === group);
+          return entries.length > 0 && (
+            <section>
+              <h3>{label}</h3>
+              <ul>{entries.map((doc) => <li><a href={documentPath(doc.id, true)}>{doc.data.title}</a></li>)}</ul>
+            </section>
+          );
+        })}
+      </div>
+    </section>
+  </main>
+</SiteLayout>

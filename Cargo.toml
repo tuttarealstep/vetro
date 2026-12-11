@@ -1,0 +1,28 @@
+[workspace]
+resolver = "2"
+members = ["crates/vetro-core", "crates/vetro", "examples/web"]
+exclude = ["patches"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/tuttarealstep/vetro"
+keywords = ["gpui", "ui", "glass", "shader", "components"]
+categories = ["gui", "graphics", "rendering"]
+
+[workspace.dependencies]
+gpui = "0.3"
+gpui_platform = "0.3"
+gpui_renderer_wgpu = "0.3"
+
+# The glass primitive lives in a small patch of GPUI 0.3 (see patches/README.md).
+# Any app that uses vetro needs the same two lines in its own workspace root.
+[patch.crates-io]
+gpui = { path = "patches/gpui" }
+gpui_renderer_wgpu = { path = "patches/gpui_renderer_wgpu" }
+gpui_renderer_d3d11 = { path = "patches/gpui_renderer_d3d11" }
+gpui_platform_apple = { path = "patches/gpui_platform_apple" }
+
+[profile.dev.package."*"]
+opt-level = 2

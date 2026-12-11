@@ -1,0 +1,25 @@
+[package]
+name = "vetro"
+description = "Liquid glass components for GPUI, drawn by a real shader. A Rust port of Liquid Glass UI."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "../../README.md"
+
+[dependencies]
+gpui.workspace = true
+vetro-core = { path = "../vetro-core", version = "0.1.0" }
+web-time = "1.1"
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+gpui_platform = { workspace = true, features = ["test-support"] }
+gpui_renderer_wgpu = { workspace = true, features = ["test-support"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+naga = { version = "31", features = ["wgsl-in"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+gpui_renderer_d3d11 = { version = "0.3", features = ["test-support"] }

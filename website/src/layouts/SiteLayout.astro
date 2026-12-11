@@ -1,0 +1,120 @@
+---
+import '../styles/site.css';
+import DocSearch from '../components/DocSearch.astro';
+import { sitePath } from '../lib/site-path';
+
+interface Props {
+  title?: string;
+  description: string;
+  /** The Markdown copy of the page (made at build time by astro-llms-md). */
+  markdown?: string;
+  /** schema.org data for the page, as JSON-LD. */
+  structuredData?: Record<string, unknown>;
+}
+
+const { title, description, markdown, structuredData } = Astro.props;
+const fullTitle = title ? `${title} · Vetro` : 'Vetro · Liquid glass for GPUI';
+const canonical = new URL(Astro.url.pathname, Astro.site).href;
+const image = new URL(sitePath('og.jpg'), Astro.site).href;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content={description} />
+    <title>{fullTitle}</title>
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" href={sitePath('favicon.svg')} type="image/svg+xml" />
+    <link rel="sitemap" href={sitePath('sitemap-index.xml')} />
+    {markdown && <link rel="alternate" type="text/markdown" href={markdown} title="This page in Markdown" />}
+    <link rel="help" type="text/plain" href={sitePath('llms.txt')} title="llms.txt" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Vetro" />
+    <meta property="og:title" content={fullTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={image} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Vetro glass card and buttons bending coloured circles and lines" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#5263d5" />
+    {structuredData && <script is:inline type="application/ld+json" set:html={JSON.stringify({ '@context': 'https://schema.org', ...structuredData })} />}
+    <script is:inline>
+      let choice;
+      try { choice = localStorage.getItem('vetro-theme'); } catch {}
+      const root = document.documentElement;
+      if (choice === 'dark' || choice === 'light') root.dataset.themeChoice = choice;
+      root.dataset.theme = root.dataset.themeChoice ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    </script>
+  </head>
+  <body>
+    <a class="skip-link" href="#content">Skip to content</a>
+    <header class="site-header">
+      <div class="site-width header-row">
+        <a class="brand" href={sitePath()}>
+          <span class="brand-icon" aria-hidden="true"></span>
+          <span>Vetro</span>
+        </a>
+        <nav class="header-links" aria-label="Main">
+          <a href={sitePath('installation/')}>Docs</a>
+          <a href={sitePath('#components-title')}>Components</a>
+          <a href={sitePath('ai/')}>For AI</a>
+        </nav>
+        <div class="header-tools">
+          <DocSearch />
+          <button class="theme-toggle" type="button" aria-label="Dark mode" aria-pressed="false" data-theme-toggle hidden>
+            <span class="theme-icon-moon" aria-hidden="true">☾</span>
+            <span class="theme-icon-sun" aria-hidden="true">☀</span>
+          </button>
+          <a class="source-link" href="https://github.com/tuttarealstep/vetro">GitHub <span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+    </header>
+    <slot />
+    <footer class="site-footer">
+      <div class="site-width footer-row">
+        <a class="footer-brand" href={sitePath()}>Vetro</a>
+        <span>Liquid glass for Rust and GPUI, ported from <a href="https://liquidglass.onemorethink.dev">Liquid Glass UI</a></span>
+        <a href="https://github.com/tuttarealstep/vetro">Source <span aria-hidden="true">↗</span></a>
+      </div>
+    </footer>
+    <script>
+      const root = document.documentElement;
+      const toggle = document.querySelector<HTMLButtonElement>('[data-theme-toggle]');
+      const scheme = matchMedia('(prefers-color-scheme: dark)');
+
+      function syncTheme() {
+        const theme = root.dataset.themeChoice ?? (scheme.matches ? 'dark' : 'light');
+        root.dataset.theme = theme;
+        toggle?.setAttribute('aria-pressed', String(theme === 'dark'));
+        if (toggle) toggle.title = theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
+        for (const image of document.querySelectorAll<HTMLImageElement>('img[data-dark-src]')) {
+          const src = theme === 'dark' ? image.dataset.darkSrc : image.dataset.lightSrc;
+          if (src && image.getAttribute('src') !== src) image.src = src;
+        }
+        window.dispatchEvent(new Event('vetro-theme-change'));
+      }
+
+      syncTheme();
+      if (toggle) {
+        toggle.hidden = false;
+        toggle.addEventListener('click', () => {
+          const theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+          root.dataset.themeChoice = theme;
+          try { localStorage.setItem('vetro-theme', theme); } catch {}
+          syncTheme();
+        });
+      }
+      scheme.addEventListener('change', () => { if (!root.dataset.themeChoice) syncTheme(); });
+      window.addEventListener('storage', (event) => {
+        if (event.key !== 'vetro-theme' && event.key !== null) return;
+        if (event.newValue === 'dark' || event.newValue === 'light') root.dataset.themeChoice = event.newValue;
+        else delete root.dataset.themeChoice;
+        syncTheme();
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,16 @@
+---
+import { sitePath } from '../lib/site-path';
+
+interface Props {
+  story: string;
+  alt: string;
+  class?: string;
+  loading?: 'eager' | 'lazy';
+}
+
+const { story, alt, class: className, loading } = Astro.props;
+const light = sitePath(`media/${story}.png`);
+const dark = sitePath(`media/dark/${story}.png`);
+---
+
+<img src={light} data-light-src={light} data-dark-src={dark} class={className} alt={alt} width="800" height="380" loading={loading} />

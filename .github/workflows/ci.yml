@@ -1,0 +1,64 @@
+name: CI
+
+# Manual only for now: while vetro grows, checks run locally (`just check`) before a merge.
+# Put `push` and `pull_request` back once there is enough to keep watching.
+on:
+  workflow_dispatch:
+
+env:
+  # Each integration test links its own copy of GPUI. Keep runner disk usage down.
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: System libraries for GPUI, and lavapipe (Vulkan on the CPU) for the screenshots
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfontconfig-dev libwayland-dev libxkbcommon-x11-dev \
+            libxkbcommon-dev libx11-xcb-dev libxcb1-dev libssl-dev libzstd-dev libvulkan-dev mesa-vulkan-drivers
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Formatting
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --workspace
+      - name: Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gallery
+          path: target/gallery/
+
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show active-toolchain
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - name: Test Windows with one renderer test at a time
+        run: cargo test --locked --workspace -- --test-threads=1
+
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show active-toolchain
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --locked --workspace --all-targets --features gpui_platform/runtime_shaders
+      - name: Test Metal when the runner exposes a device
+        shell: bash
+        run: |
+          if swift -e 'import Metal; import Darwin; exit(MTLCreateSystemDefaultDevice() == nil ? 1 : 0)'; then
+            cargo test --locked --workspace --no-fail-fast --features gpui_platform/runtime_shaders
+          else
+            cargo test --locked -p vetro --test shaders --features gpui_platform/runtime_shaders
+          fi

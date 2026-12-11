@@ -1,0 +1,22 @@
+{
+  "name": "vetro-docs",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "scripts": {
+    "wasm": "node scripts/build-wasm.mjs",
+    "predev": "npm run wasm",
+    "dev": "astro dev",
+    "prebuild": "npm run wasm",
+    "build": "astro build",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "@astrojs/markdown-remark": "7.4.0",
+    "@astrojs/sitemap": "3.7.7",
+    "astro": "7.5.0",
+    "astro-llms-md": "3.0.3"
+  }
+}

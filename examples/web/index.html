@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vetro · WebGPU demo</title>
+  <link rel="icon" href="data:,">
+  <script>
+    (() => {
+      const theme = new URLSearchParams(location.search).get('theme');
+      document.documentElement.dataset.theme = theme === 'dark' || theme === 'light'
+        ? theme
+        : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    })();
+  </script>
+  <style>
+    :root { color-scheme: light; --stage: #e7eaf4; --ink: #242a3b; }
+    :root[data-theme="dark"] { color-scheme: dark; --stage: #171b2e; --ink: #e9edff; }
+    html, body { height: 100%; overflow: hidden; }
+    body { margin: 0; color: var(--ink); background: var(--stage); font: 16px system-ui, sans-serif; }
+    canvas { display: block; }
+    .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    #status { position: absolute; inset: 0; display: grid; place-items: center; margin: 24px; text-align: center; }
+    #status[hidden] { display: none; }
+  </style>
+  <p id="status" role="status">Loading the Vetro preview…</p>
+  <p id="feedback" class="visually-hidden" role="status"></p>
+  <noscript><style>#status { display: none; }</style>Enable JavaScript to open the Vetro preview.</noscript>
+  <script type="module">
+    const root = document.documentElement;
+    const status = document.querySelector('#status');
+    const feedback = document.querySelector('#feedback');
+    const params = new URLSearchParams(location.search);
+    const demo = params.get('demo') ?? '';
+    const configuredTheme = params.get('theme');
+    const embedded = window.parent !== window;
+    let updateWasmTheme;
+
+    function setTheme(theme) {
+      if (root.dataset.theme === theme) return;
+      root.dataset.theme = theme;
+      updateWasmTheme?.(theme === 'dark');
+    }
+
+    if (embedded) {
+      window.addEventListener('message', event => {
+        if (event.source !== window.parent || event.origin !== location.origin) return;
+        const { type, theme } = event.data ?? {};
+        if (type === 'vetro-theme' && (theme === 'dark' || theme === 'light')) setTheme(theme);
+      });
+    } else if (configuredTheme !== 'dark' && configuredTheme !== 'light') {
+      matchMedia('(prefers-color-scheme: dark)').addEventListener('change', event => setTheme(event.matches ? 'dark' : 'light'));
+    }
+
+    if (/^[a-z]+(?:-[a-z]+)*$/.test(demo)) {
+      const name = demo.split('-').map(word => word[0].toUpperCase() + word.slice(1)).join(' ');
+      document.title = `${name} preview · Vetro`;
+    }
+
+    const startup = new MutationObserver(records => {
+      // GPUI reports adapter/device initialization failures before its Rust app callback runs.
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (node.nodeName === 'P' && node.textContent.startsWith('Failed to initialize browser graphics:')) {
+            window.vetroPreviewStatus(false, 'WebGPU could not start. Check your browser and graphics settings.');
+            node.remove();
+            return;
+          }
+        }
+      }
+    });
+    window.vetroPreviewStatus = (ready, message) => {
+      startup.disconnect();
+      status.hidden = ready;
+      (ready ? feedback : status).textContent = message;
+    };
+    startup.observe(document.body, { childList: true });
+
+    try {
+      if (!navigator.gpu) throw new Error('WebGPU is unavailable in this browser.');
+      const { default: init, run, set_dark_mode } = await import('./vetro_web.js');
+      await init();
+      updateWasmTheme = set_dark_mode;
+      run(demo, matchMedia('(prefers-reduced-motion: reduce)').matches, embedded, root.dataset.theme === 'dark');
+    } catch (error) {
+      window.vetroPreviewStatus(false, `Vetro could not start. ${error.message}`);
+      console.error(error);
+    }
+  </script>
+</html>

@@ -1,0 +1,255 @@
+---
+import { sitePath } from '../lib/site-path';
+---
+
+<div class="doc-search" data-doc-search data-search-url={sitePath('search-index.json')}>
+  <button type="button" class="search-trigger" data-search-trigger aria-label="Search documentation" aria-haspopup="dialog" aria-controls="doc-search-dialog" aria-keyshortcuts="Control+k Meta+k" hidden>
+    <span class="search-icon" aria-hidden="true"></span>
+    <span class="trigger-label">Search</span>
+    <kbd data-search-shortcut aria-hidden="true">Ctrl K</kbd>
+  </button>
+
+  <dialog class="search-dialog" id="doc-search-dialog" aria-labelledby="doc-search-title" data-search-dialog>
+    <div class="search-shell">
+      <div class="search-heading">
+        <h2 id="doc-search-title">Search docs</h2>
+        <form method="dialog">
+          <button type="submit" class="search-close" aria-label="Close search">×</button>
+        </form>
+      </div>
+      <input type="search" class="search-query" data-search-query aria-label="Search guides and components" placeholder="Search guides and components" maxlength="120" autocomplete="off" />
+      <p class="search-status" data-search-status role="status">Search by component, API, or topic.</p>
+      <ul class="search-results" data-search-results aria-label="Search results"></ul>
+    </div>
+  </dialog>
+
+  <template data-search-result>
+    <li>
+      <a class="search-result">
+        <span class="result-heading">
+          <strong data-result-title></strong>
+          <small data-result-kind></small>
+        </span>
+        <span class="result-description" data-result-description></span>
+      </a>
+    </li>
+  </template>
+</div>
+
+<script>
+  type Entry = { title: string; description: string; kind: string; url: string; text: string };
+
+  const normalize = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+  for (const search of document.querySelectorAll<HTMLElement>('[data-doc-search]')) {
+    const trigger = search.querySelector<HTMLButtonElement>('[data-search-trigger]')!;
+    const dialog = search.querySelector<HTMLDialogElement>('[data-search-dialog]')!;
+    const input = search.querySelector<HTMLInputElement>('[data-search-query]')!;
+    const status = search.querySelector<HTMLParagraphElement>('[data-search-status]')!;
+    const results = search.querySelector<HTMLUListElement>('[data-search-results]')!;
+    const template = search.querySelector<HTMLTemplateElement>('[data-search-result]')!;
+    const shortcut = search.querySelector<HTMLElement>('[data-search-shortcut]')!;
+    let index: Entry[] | undefined;
+    let loading = false;
+    let failed = false;
+    let opener: HTMLElement | null = null;
+
+    function updateResults() {
+      results.replaceChildren();
+      const query = normalize(input.value);
+      if (failed || !query || !index) {
+        status.textContent = failed ? 'Search is unavailable. Reopen it to try again.'
+          : query ? 'Loading the search index…' : 'Search by component, API, or topic.';
+        return;
+      }
+
+      const words = query.split(' ');
+      const matches = index.map((entry) => {
+        const title = normalize(entry.title);
+        const description = normalize(entry.description);
+        const text = normalize(entry.text);
+        let score = title === query ? 100 : title.startsWith(query) ? 40 : 0;
+        for (const word of words) {
+          if (title.includes(word)) score += 12;
+          else if (description.includes(word)) score += 6;
+          else if (text.includes(word)) score++;
+          else return { entry, score: -1 };
+        }
+        return { entry, score };
+      }).filter(({ score }) => score >= 0).sort((a, b) => b.score - a.score);
+
+      const nodes = matches.map(({ entry }) => {
+        const item = template.content.cloneNode(true) as DocumentFragment;
+        item.querySelector('a')!.href = entry.url;
+        item.querySelector('[data-result-title]')!.textContent = entry.title;
+        item.querySelector('[data-result-kind]')!.textContent = entry.kind;
+        item.querySelector('[data-result-description]')!.textContent = entry.description;
+        return item;
+      });
+      results.append(...nodes);
+      status.textContent = matches.length > 0
+        ? `${matches.length} ${matches.length === 1 ? 'result' : 'results'}.`
+        : `No results for “${input.value.trim()}”. Try a shorter query or a component name.`;
+    }
+
+    async function loadIndex() {
+      if (index || loading) return;
+      loading = true;
+      failed = false;
+      try {
+        const response = await fetch(search.dataset.searchUrl!);
+        if (!response.ok) throw new Error('Search index unavailable');
+        index = await response.json() as Entry[];
+      } catch {
+        failed = true;
+      } finally {
+        loading = false;
+        updateResults();
+      }
+    }
+
+    function open() {
+      if (!dialog.open) {
+        opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        dialog.showModal();
+        void loadIndex();
+        updateResults();
+      }
+      input.focus();
+      input.select();
+    }
+
+    if (navigator.userAgent.includes('Macintosh')) shortcut.textContent = '⌘ K';
+    trigger.hidden = false;
+    trigger.addEventListener('click', open);
+    input.addEventListener('input', updateResults);
+    dialog.addEventListener('close', () => (opener ?? trigger).focus());
+    dialog.addEventListener('click', (event) => {
+      if (event.target === dialog) dialog.close();
+    });
+
+    document.addEventListener('keydown', (event) => {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        open();
+      }
+    });
+
+    dialog.addEventListener('keydown', (event) => {
+      if (event.isComposing) return;
+      const links = Array.from(results.querySelectorAll<HTMLAnchorElement>('a'));
+      if (links.length === 0) return;
+      const current = links.findIndex((link) => event.target === link);
+      if (event.target === input && event.key === 'Enter') {
+        event.preventDefault();
+        links[0].click();
+      } else if ((event.target === input || current >= 0) && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
+        event.preventDefault();
+        if (event.key === 'ArrowDown') (links[current + 1] ?? input).focus();
+        else if (current === 0) input.focus();
+        else (links[current - 1] ?? links.at(-1))?.focus();
+      }
+    });
+  }
+</script>
+
+<style>
+  .doc-search { flex: 0 0 auto; }
+  .search-trigger {
+    min-height: 36px;
+    padding: 5px 8px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--paper);
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .search-trigger:hover, .search-close:hover { color: var(--blue); border-color: var(--blue); }
+  .search-icon { position: relative; width: 17px; height: 17px; flex: none; }
+  .search-icon::before, .search-icon::after { position: absolute; content: ''; }
+  .search-icon::before { width: 11px; height: 11px; top: 1px; left: 1px; border: 1.5px solid currentColor; border-radius: 50%; }
+  .search-icon::after { width: 6px; height: 1.5px; top: 10px; left: 10px; border-radius: 2px; background: currentColor; transform: rotate(45deg); transform-origin: left center; }
+  kbd {
+    padding: 3px 4px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--surface);
+    font: 11px/1 var(--mono);
+    white-space: nowrap;
+  }
+  .search-dialog {
+    position: fixed;
+    inset: min(12dvh, 100px) 0 auto;
+    width: min(100% - 32px, 560px);
+    max-height: min(78dvh, 650px);
+    margin: 0 auto;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 15px;
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: 0 20px 70px #1719364d;
+  }
+  .search-dialog::backdrop { background: #14172c69; }
+  .search-shell { padding: 17px; }
+  .search-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 12px; }
+  .search-heading h2 { margin: 0; font-size: 21px; line-height: 1.15; font-weight: 600; }
+  .search-close {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    color: var(--muted);
+    background: var(--paper);
+    font-size: 22px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .search-query {
+    width: 100%;
+    min-height: 46px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--paper);
+    color: var(--ink);
+    font: inherit;
+  }
+  .search-query::placeholder { color: var(--muted); }
+  .search-status { margin: 13px 0 8px; color: var(--muted); font-size: 14px; }
+  .search-results { list-style: none; margin: 0; padding: 0; }
+  .search-results li + li { margin-top: 4px; }
+  .search-result {
+    display: block;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    color: var(--ink);
+    text-decoration: none;
+  }
+  .search-result:hover, .search-result:focus-visible { background: var(--blue-soft); }
+  .result-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .result-heading strong { color: var(--blue); font-weight: 600; }
+  .result-heading small, .result-description { color: var(--muted); }
+  .result-description { display: block; margin-top: 2px; font-size: 14px; line-height: 1.4; }
+
+  @media (max-width: 730px) {
+    kbd { display: none; }
+  }
+  @media (max-width: 480px) {
+    .search-trigger { width: 36px; justify-content: center; }
+    .trigger-label { display: none; }
+  }
+  @media (max-width: 475px) {
+    .search-dialog { inset-block-start: 20px; max-height: calc(100dvh - 40px); }
+    .search-shell { padding: 13px; }
+  }
+</style>

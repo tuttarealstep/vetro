@@ -1,0 +1,140 @@
+---
+import { getCollection, render } from 'astro:content';
+import WasmPreview from '../components/WasmPreview.astro';
+import SiteLayout from '../layouts/SiteLayout.astro';
+import { docSections } from '../lib/doc-sections';
+import { documentPath, sitePath } from '../lib/site-path';
+
+export async function getStaticPaths() {
+  const docs = (await getCollection('docs')).sort((a, b) => a.data.order - b.data.order);
+  return docs.map((entry, index) => ({
+    params: { slug: entry.data.demo ? `component/${entry.id}` : entry.id },
+    props: { entry, docs, previous: docs[index - 1], next: docs[index + 1] },
+  }));
+}
+
+const { entry, docs, previous, next } = Astro.props;
+const { Content, headings } = await render(entry);
+const toc = headings.filter((heading) => heading.depth === 2);
+const markdown = sitePath(`${entry.data.demo ? 'component/' : ''}${entry.id}.md`);
+const structuredData = {
+  '@type': 'TechArticle',
+  headline: entry.data.title,
+  description: entry.data.description,
+  url: new URL(Astro.url.pathname, Astro.site).href,
+  inLanguage: 'en',
+  isPartOf: { '@type': 'WebSite', name: 'Vetro', url: new URL(sitePath(), Astro.site).href },
+  about: { '@type': 'SoftwareSourceCode', name: 'vetro', codeRepository: 'https://github.com/tuttarealstep/vetro', programmingLanguage: 'Rust' },
+};
+---
+
+<SiteLayout title={entry.data.title} description={entry.data.description} markdown={markdown} structuredData={structuredData}>
+  <div class="site-width docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <details class="docs-menu" open>
+        <summary>Browse documentation</summary>
+        <div class="docs-menu-groups">
+          {Object.entries(docSections).map(([group, label]) => {
+            const entries = docs.filter((doc) => doc.data.group === group);
+            return entries.length > 0 && (
+              <section>
+                <h2>{label}</h2>
+                <ul>
+                  {entries.map((doc) => (
+                    <li><a href={documentPath(doc.id, Boolean(doc.data.demo))} aria-current={entry.id === doc.id ? 'page' : undefined}>{doc.data.title}</a></li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
+        </div>
+      </details>
+    </nav>
+    <main id="content" class="doc-main">
+      <header class="doc-heading">
+        <p class="section-label">{docSections[entry.data.group]}</p>
+        <h1>{entry.data.title}</h1>
+        <p class="lead">{entry.data.description}</p>
+        <p class="page-tools" data-llms-ignore>
+          <a href={markdown}>View as Markdown</a>
+          <button type="button" data-copy-markdown={markdown} hidden>Copy page for an AI</button>
+        </p>
+      </header>
+      {entry.data.demo && <WasmPreview story={entry.data.demo} title={entry.data.title} instruction={entry.data.instruction} />}
+      <article class="prose">
+        <Content />
+      </article>
+      <nav class="page-links" aria-label="Previous and next pages">
+        {previous && <a class="previous" href={documentPath(previous.id, Boolean(previous.data.demo))}><small>Previous</small><span><span aria-hidden="true">← </span>{previous.data.title}</span></a>}
+        {next && <a class="next" href={documentPath(next.id, Boolean(next.data.demo))}><small>Next</small><span>{next.data.title}<span aria-hidden="true"> →</span></span></a>}
+      </nav>
+    </main>
+    {toc.length > 0 && (
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <ul>{toc.map((heading) => <li><a href={`#${heading.slug}`}>{heading.text}</a></li>)}</ul>
+      </nav>
+    )}
+  </div>
+</SiteLayout>
+
+<script>
+  const menu = document.querySelector<HTMLDetailsElement>('.docs-menu');
+  const sidebar = document.querySelector<HTMLElement>('.docs-nav');
+  if (menu && sidebar) {
+    const compact = matchMedia('(max-width: 730px)');
+    const updateMenu = () => {
+      menu.open = !compact.matches;
+      if (compact.matches) return;
+      const current = menu.querySelector('[aria-current="page"]');
+      if (!current) return;
+      const currentTop = current.getBoundingClientRect().top - sidebar.getBoundingClientRect().top + sidebar.scrollTop;
+      if (currentTop > sidebar.clientHeight - 40) sidebar.scrollTop = currentTop - 60;
+    };
+    updateMenu();
+    compact.addEventListener('change', updateMenu);
+  }
+
+  // The Markdown copy exists only in a build (`npm run build`), not under `astro dev`.
+  const copyPage = document.querySelector<HTMLButtonElement>('[data-copy-markdown]');
+  if (copyPage && navigator.clipboard) {
+    copyPage.hidden = false;
+    copyPage.addEventListener('click', async () => {
+      try {
+        const response = await fetch(copyPage.dataset.copyMarkdown ?? '');
+        if (!response.ok) throw new Error(String(response.status));
+        await navigator.clipboard.writeText(await response.text());
+        copyPage.textContent = 'Copied';
+      } catch {
+        copyPage.textContent = 'Copy failed';
+      }
+      setTimeout(() => { copyPage.textContent = 'Copy page for an AI'; }, 1800);
+    });
+  }
+
+  for (const block of document.querySelectorAll<HTMLElement>('.prose pre')) {
+    const code = block.querySelector('code');
+    if (!code || !navigator.clipboard) continue;
+
+    const wrapper = document.createElement('div');
+    wrapper.className = 'code-block';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'copy-button';
+    button.textContent = 'Copy';
+    button.setAttribute('aria-label', 'Copy code');
+    let reset: ReturnType<typeof setTimeout>;
+    button.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(code.textContent ?? '');
+        button.textContent = 'Copied';
+      } catch {
+        button.textContent = 'Copy failed';
+      }
+      clearTimeout(reset);
+      reset = setTimeout(() => { button.textContent = 'Copy'; }, 1800);
+    });
+    block.replaceWith(wrapper);
+    wrapper.append(block, button);
+  }
+</script>
