@@ -57,6 +57,7 @@ pub struct GlassSlider {
     color: Option<Rgb>,
     label: Option<SharedString>,
     show_value: bool,
+    lens_scale: f32,
     on_change: Option<ChangeHandler>,
 }
 
@@ -72,6 +73,7 @@ impl GlassSlider {
             color: None,
             label: None,
             show_value: true,
+            lens_scale: 1.,
             on_change: None,
         }
     }
@@ -110,6 +112,14 @@ impl GlassSlider {
     /// Show the value at the right of the label (true).
     pub fn show_value(mut self, show: bool) -> Self {
         self.show_value = show;
+        self
+    }
+
+    /// The size of the lens while the thumb is held: 1 (the default) is the full lens, down to
+    /// 0.57, where it is no taller than the thumb at rest, for a tight toolbar or a sidebar. Its
+    /// bend, rim and shadow shrink with it.
+    pub fn lens_scale(mut self, scale: f32) -> Self {
+        self.lens_scale = scale;
         self
     }
 
@@ -155,7 +165,9 @@ impl RenderOnce for GlassSlider {
             focus: cx.focus_handle(),
             reduced: false,
         });
+        let lens_scale = self.lens_scale;
         let (focus, value) = state.update(cx, |s, _| {
+            s.motion.set_lens_scale(lens_scale);
             if s.given != given {
                 s.given = given;
                 s.value = given;

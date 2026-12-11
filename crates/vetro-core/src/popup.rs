@@ -66,28 +66,41 @@ pub fn surface_style(corner: f32) -> GlassStyle {
 pub const SURFACE_SHADOW: [(f32, f32, f32); 2] = [(20., 48., 0.105), (3., 10., 0.045)];
 pub const SURFACE_SHADOW_DARK: (f32, f32, f32) = (22., 55., 0.34);
 
-/// The growing menu (MENU): one shape on one spring, the control's outline growing into the
-/// surface's box, the side the surface lies on ahead of the other.
+/// The growing menu (MENU): the control's outline is thrown towards where the surface lies and
+/// swells into it. On each axis the edge that leads and the size run on springs of their own, so
+/// the edge on the control's side is carried along behind the body, the glass lands past the
+/// surface and comes back, and takes the surface's corners as it settles. The opening is the
+/// context menu of iOS 26, fitted frame by frame on a screen recording by Liquid Glass UI 3.4.6.
 pub mod menu {
-    /// The opening spring's period (s) and bounce; the closing one's.
+    /// The pace of the opening (period in s, and bounce): what lies on the glass follows it (the
+    /// label, the content, the frost, the corners). Closing: one spring for everything.
     pub const OPEN: f32 = 0.94;
     pub const OPEN_BOUNCE: f32 = 0.18;
     pub const CLOSE: f32 = 0.56;
     pub const CLOSE_BOUNCE: f32 = 0.1;
-    /// The leading side goes as 1 − (1 − p)^LEAD, the other as p^FOLLOW.
-    pub const LEAD: f32 = 1.6;
-    pub const FOLLOW: f32 = 1.4;
-    /// On the way the corners stay round: no tighter than ROUND × the shorter side, until
-    /// ROUND_FROM of the way, easing to the surface's own corners by ROUND_UNTIL.
-    pub const ROUND: f32 = 0.34;
-    pub const ROUND_FROM: f32 = 0.35;
-    pub const ROUND_UNTIL: f32 = 0.8;
-    /// The control's label goes between these points of the way.
-    pub const LABEL_FROM: f32 = 0.02;
-    pub const LABEL_TO: f32 = 0.3;
+    /// The shape, opening, along the way to the surface: the edge that leads (REACH, landing past
+    /// its place by REACH_BOUNCE) and the size (SIZE). The size is there first and the edge lands
+    /// past its place, so the whole body is thrown past the surface and comes back.
+    pub const REACH: f32 = 0.43;
+    pub const REACH_BOUNCE: f32 = 0.47;
+    pub const SIZE: f32 = 0.33;
+    pub const SIZE_BOUNCE: f32 = 0.;
+    /// The same across it: slower, and only a little past the surface.
+    pub const REACH_ACROSS: f32 = 0.54;
+    pub const REACH_ACROSS_BOUNCE: f32 = 0.28;
+    pub const SIZE_ACROSS: f32 = 0.58;
+    pub const SIZE_ACROSS_BOUNCE: f32 = 0.2;
+    /// On the way the corners stay round: no tighter than ROUND × the shorter side (0.5: a pill),
+    /// until ROUND_FROM of the way, easing to the surface's own corners by ROUND_UNTIL.
+    pub const ROUND: f32 = 0.5;
+    pub const ROUND_FROM: f32 = 0.55;
+    pub const ROUND_UNTIL: f32 = 0.85;
+    /// The control's label goes between these points of the way: at once.
+    pub const LABEL_FROM: f32 = 0.01;
+    pub const LABEL_TO: f32 = 0.12;
     /// The surface's content shows between these points.
-    pub const CONTENT_FROM: f32 = 0.4;
-    pub const CONTENT_TO: f32 = 0.9;
+    pub const CONTENT_FROM: f32 = 0.3;
+    pub const CONTENT_TO: f32 = 0.7;
     /// Closing, the content is gone this long (s) after the close begins.
     pub const CLOSE_FADE: f32 = 0.12;
     /// The control's glass gives way to the surface's between these points.
@@ -122,10 +135,30 @@ pub struct GrowShape {
 /// A surface growing out of its control, and back in.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GrowMotion {
+    /// The pace of the way: the label, the content, the frost and the corners follow it.
     pub open: Spring,
+    /// The shape's own springs: along the way to the surface, the edge that leads and the size;
+    /// across it, the same two.
+    pub reach: Spring,
+    pub size: Spring,
+    pub reach_across: Spring,
+    pub size_across: Spring,
     pub opened: bool,
     /// How much of the content shows (it leaves ahead of the glass when closing).
     pub out: f32,
+}
+
+/// One axis of the growing shape, from the control's middle `c0` and half size `h0` to the
+/// surface's `c1` and `h1`: the edge on the surface's side goes by `e` and the size by `s`, so
+/// the edge on the control's side is whatever the two leave it (carried along, then back). A
+/// surface whose middle is the control's has no such side: both its edges go by `e`. Returns
+/// the middle and the half size.
+fn grow_axis(c0: f32, h0: f32, c1: f32, h1: f32, e: f32, s: f32) -> (f32, f32) {
+    let dh = h1 - h0;
+    let w = clamp01((c1 - c0).abs() / dh.abs().max(1.));
+    let q = lerp(e, s, w);
+    let mid = c0 + (c1 - c0) * e + w * (c1 - c0).signum() * dh * (e - q);
+    (mid, (h0 + dh * q).max(0.5))
 }
 
 impl GrowMotion {
@@ -138,15 +171,35 @@ impl GrowMotion {
         self.opened || self.open.x > 1e-3
     }
 
+    fn shape_springs(&mut self) -> [&mut Spring; 4] {
+        [&mut self.reach, &mut self.size, &mut self.reach_across, &mut self.size_across]
+    }
+
     pub fn step(&mut self, dt: f32, reduced: bool) -> bool {
         let goal = if self.opened { 1. } else { 0. };
         if reduced {
             self.open.settle(goal);
+            self.shape_springs().into_iter().for_each(|s| s.settle(goal));
             self.out = goal;
             return false;
         }
-        let config = if self.opened { period(menu::OPEN, menu::OPEN_BOUNCE) } else { period(menu::CLOSE, menu::CLOSE_BOUNCE) };
-        let moving = self.open.step(goal, config, dt);
+        let pace = if self.opened { period(menu::OPEN, menu::OPEN_BOUNCE) } else { period(menu::CLOSE, menu::CLOSE_BOUNCE) };
+        let mut moving = self.open.step(goal, pace, dt);
+        // Opening, each of the shape's springs runs at its own pace; closing, all of them as one.
+        let own = |seconds: f32, bounce: f32| if goal > 0. { period(seconds, bounce) } else { pace };
+        let configs = [
+            own(menu::REACH, menu::REACH_BOUNCE),
+            own(menu::SIZE, menu::SIZE_BOUNCE),
+            own(menu::REACH_ACROSS, menu::REACH_ACROSS_BOUNCE),
+            own(menu::SIZE_ACROSS, menu::SIZE_ACROSS_BOUNCE),
+        ];
+        for (spring, config) in self.shape_springs().into_iter().zip(configs) {
+            moving |= spring.step(goal, config, dt);
+        }
+        // Back on the control: the shape is there too.
+        if !self.shown() {
+            self.shape_springs().into_iter().for_each(|s| s.settle(0.));
+        }
         let follows = smooth(menu::CONTENT_FROM, menu::CONTENT_TO, clamp01(self.open.x));
         self.out = if self.opened { follows } else { follows.min((self.out - dt / menu::CLOSE_FADE).max(0.)) };
         moving
@@ -154,7 +207,6 @@ impl GrowMotion {
 
     /// The shape between the control `a` (a pill) and the surface `c` with corners `radius`.
     pub fn shape(&self, a: Rect, c: Rect, radius: f32) -> GrowShape {
-        let p = self.open.x;
         let (acx, acy) = a.center();
         let (ccx, ccy) = c.center();
         let apart_y = c.y >= a.y + a.h - 0.5 || c.y + c.h <= a.y + 0.5;
@@ -162,26 +214,20 @@ impl GrowMotion {
         let off_x = (ccx - acx).abs() / c.w.max(1.);
         let off_y = (ccy - acy).abs() / c.h.max(1.);
         let along_y = if apart_y == apart_x { off_y >= off_x } else { apart_y };
-        let ease = |leads: bool| {
-            if p >= 1. {
-                p
-            } else if leads {
-                1. - (1. - p.max(0.)).powf(menu::LEAD)
-            } else {
-                p.max(0.).powf(menu::FOLLOW)
-            }
-        };
-        let (px, py) = (ease(!along_y), ease(along_y));
-        let hx = lerp(a.w / 2., c.w / 2., px).max(0.5);
-        let hy = lerp(a.h / 2., c.h / 2., py).max(0.5);
+        let (along, across) = ((self.reach.x, self.size.x), (self.reach_across.x, self.size_across.x));
+        let ((ex, sx), (ey, sy)) = if along_y { (across, along) } else { (along, across) };
+        let (cx, hx) = grow_axis(acx, a.w / 2., ccx, c.w / 2., ex, sx);
+        let (cy, hy) = grow_axis(acy, a.h / 2., ccy, c.h / 2., ey, sy);
+        // Corners: from the control's (a pill) to the surface's own, and no tighter than
+        // ROUND of the shorter side on the way.
         let half = hx.min(hy);
-        let far = clamp01(p);
+        let far = clamp01(self.open.x);
         let own = lerp((a.w / 2.).min(a.h / 2.), radius.min(half), far);
         let round = half.min(own.max(2. * menu::ROUND * half));
         let r = half.min(lerp(own, round, 1. - smooth(menu::ROUND_FROM, menu::ROUND_UNTIL, far)));
         GrowShape {
-            cx: lerp(acx, ccx, px),
-            cy: lerp(acy, ccy, py),
+            cx,
+            cy,
             hx,
             hy,
             r,
@@ -597,12 +643,50 @@ mod tests {
         let across = (early.hx - 50.) / 60.;
         assert!(along > across, "{along} {across}");
         run(|| m.step(1. / 60., false));
+        // On the way it is a pill, and the label is already gone.
+        assert_eq!(early.r, early.hx.min(early.hy));
+        assert_eq!(early.label, 0.);
+        run(|| m.step(1. / 60., false));
         let end = m.shape(a, c, 24.);
         assert_eq!((end.cx, end.cy, end.hx, end.hy, end.r), (210., 248., 110., 100., 24.));
         assert_eq!((end.card, end.label, end.content), (1., 0., 1.));
         m.set(false);
         m.step(1. / 60., false);
         assert!(m.out < 1., "the content leaves first");
+        run(|| m.step(1. / 60., false));
+        assert!(!m.shown());
+        let back = m.shape(a, c, 24.);
+        assert_eq!((back.cx, back.cy, back.hx, back.hy), (150., 120., 50., 20.));
+    }
+
+    #[test]
+    fn a_menu_is_thrown_past_its_box_and_comes_back() {
+        let a = Rect { x: 100., y: 100., w: 100., h: 40. };
+        let c = Rect { x: 100., y: 148., w: 220., h: 200. };
+        let mut m = GrowMotion::default();
+        m.set(true);
+        // The leading edge (the bottom) lands past the menu's; the edge by the button is carried
+        // along behind the body, below its place, before it comes back.
+        let (mut bottom, mut top) = (0f32, 0f32);
+        run(|| {
+            let moving = m.step(1. / 60., false);
+            let s = m.shape(a, c, 24.);
+            bottom = bottom.max(s.cy + s.hy);
+            top = top.max(s.cy - s.hy);
+            moving
+        });
+        assert!(bottom > 348. + 10., "{bottom}");
+        assert!(top > 148. + 1., "{top}");
+        // Turned round half way, it carries on from where it is and still lands in the control.
+        m.set(false);
+        for _ in 0..10 {
+            m.step(1. / 60., false);
+        }
+        m.set(true);
+        for _ in 0..10 {
+            m.step(1. / 60., false);
+        }
+        m.set(false);
         run(|| m.step(1. / 60., false));
         assert!(!m.shown());
     }

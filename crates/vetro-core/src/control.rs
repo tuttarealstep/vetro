@@ -445,6 +445,8 @@ pub mod slider {
     pub const REST: (f32, f32) = (132., 68.);
     /// A held lens leads the value a little, towards where it came from.
     pub const PRESS_LEAD: f32 = 22.;
+    /// The smallest lens scale: a held lens as tall as the thumb at rest.
+    pub const MIN_LENS: f32 = REST.1 / LENS.1;
     /// Room around the track: x, top, bottom.
     pub const MARGIN: (f32, f32, f32) = (80., 80., 220.);
     /// Track heights in px: sm, md, lg, xl.
@@ -454,18 +456,40 @@ pub mod slider {
 }
 
 /// Where a slider's thumb is (0 to 1 along the track), how held, how stretched by its speed.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SliderMotion {
     pub value: Spring,
     pub press: Spring,
     pub stretch: f32,
     pub pressed: bool,
     pub light: KnobLight,
+    /// The size of the lens while held, from [`slider::MIN_LENS`] to 1 (the full lens); its
+    /// optics shrink with it. Set it with [`SliderMotion::set_lens_scale`].
+    pub lens_scale: f32,
+}
+
+impl Default for SliderMotion {
+    fn default() -> Self {
+        Self {
+            value: Spring::default(),
+            press: Spring::default(),
+            stretch: 0.,
+            pressed: false,
+            light: KnobLight::default(),
+            lens_scale: 1.,
+        }
+    }
 }
 
 impl SliderMotion {
     pub fn at(fraction: f32) -> Self {
         Self { value: Spring::at(fraction.clamp(0., 1.)), ..Default::default() }
+    }
+
+    /// The size of the lens while held: 1 is the full lens, down to [`slider::MIN_LENS`] (0.57),
+    /// where it is no taller than the thumb at rest. Anything else is brought into that range.
+    pub fn set_lens_scale(&mut self, scale: f32) {
+        self.lens_scale = if scale.is_nan() { 1. } else { scale.clamp(slider::MIN_LENS, 1.) };
     }
 
     /// Advances towards `fraction` on a track `length` design units long.
@@ -490,10 +514,11 @@ impl SliderMotion {
     /// The thumb's lens and its centre along the track (design units from its start).
     pub fn thumb(&self, length: f32) -> (KnobLens, f32) {
         use slider::*;
-        let lens = pressed_lens(self.press.x, REST, LENS, 1., &SLIDER_OPTICS);
+        let k = self.lens_scale;
+        let lens = pressed_lens(self.press.x, REST, (LENS.0 * k, LENS.1 * k), 1., &SLIDER_OPTICS.scaled(k));
         let pc = saturate(self.press.x);
         let inset = lens.hx * (1. - 0.44 * pc);
-        let x = (self.value.x * length - PRESS_LEAD * pc).max(inset).min((length - inset).max(inset));
+        let x = (self.value.x * length - PRESS_LEAD * k * pc).max(inset).min((length - inset).max(inset));
         (lens, x)
     }
 
@@ -602,6 +627,30 @@ mod tests {
         assert_eq!(x, 400. - lens.hx);
         assert_eq!(slider_value(0.537, 0., 100., 1.), 54.);
         assert_eq!(slider_value(2., 0., 10., 0.5), 10.);
+    }
+
+    #[test]
+    fn a_smaller_lens_scale_holds_a_smaller_lens_and_leaves_the_thumb_at_rest() {
+        let held = |k: f32| {
+            let mut m = SliderMotion::at(0.5);
+            m.set_lens_scale(k);
+            m.press = Spring::at(1.);
+            m.thumb(400.).0
+        };
+        let full = held(1.);
+        assert_eq!((full.hx, full.hy, full.refract), (slider::LENS.0 / 2., slider::LENS.1 / 2., SLIDER_OPTICS.refraction));
+        // At the smallest, the held lens is as tall as the thumb at rest, and its optics shrink with it.
+        let small = held(0.1);
+        assert!((2. * small.hy - slider::REST.1).abs() < 1e-3, "{}", small.hy);
+        assert!((small.refract - SLIDER_OPTICS.refraction * slider::MIN_LENS).abs() < 1e-3);
+        assert!(small.shadow_offset < full.shadow_offset);
+        assert_eq!(held(2.), full);
+        assert_eq!(held(f32::NAN), full);
+        // The thumb at rest keeps its size and its place.
+        let mut rest = SliderMotion::at(0.5);
+        rest.set_lens_scale(0.6);
+        let ((a, ax), (b, bx)) = (rest.thumb(400.), SliderMotion::at(0.5).thumb(400.));
+        assert_eq!((a.hx, a.hy, a.radius, ax), (b.hx, b.hy, b.radius, bx));
     }
 
     #[test]

@@ -147,9 +147,9 @@ What each component does in vetro and where it still differs from the original.
 | Sweep (the page leans in while the work runs, is struck, and turns behind Distortion Waves) | `GlassPageTurn` with `begin_turn`, `finish_turn` and `cancel_turn`, or the Action Button's `sweep`, for the whole turn; `sweep_layer` and `Sweep` for the wave alone, from a side, a point or out of the control as a ring (`SweepFrom::Control`) |
 | Switch (tap, drag, flick) | `GlassSwitch` |
 | Checkbox | `GlassCheckbox` |
-| Slider (jump, drag, stretch) | `GlassSlider` |
+| Slider (jump, drag, stretch, a smaller held lens) | `GlassSlider`, with `lens_scale` for the size of the lens while held |
 | Tabs (the lens that travels, opens in place, is dragged; labels take the selected colour under it) | `GlassTabs` |
-| Menu (the button grows into the list) | `GlassMenu` |
+| Menu (the button is thrown towards the list as a pill, swells into it, lands a little past it and comes back; the items come into focus a fifth larger and settle) | `GlassMenu` (the items fade in at their own size, without the zoom) |
 | Popover (the button morphs into the surface over it) | `glass_popover`, or `GlassPopup::morph` for one of your own: thrown by the press, the button opens round out of its own box, is carried past its place and comes up into it, then its corners, frost and content settle; it goes back on one calm spring (the content moves with the glass but is not blurred or scaled, the label does not come back letter by letter) |
 | Dialog (alert layout, dim, rise and sink) | `GlassDialog` |
 | Toast (arrive, pile, list, action, close, swipe away) | `GlassToaster` and `toast(cx, Toast::new(…))`: pulled sideways past 40 px, or flicked, it leaves that way; less and it goes back. As a toast arrives the page leans in towards it and ripples as it lets go (`gather(false)` keeps it still; `Gather` and `gather_layer` do the same for a point of your own) |

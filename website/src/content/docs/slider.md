@@ -15,6 +15,6 @@ Use `GlassSlider` to choose a number within a range. Set the bounds with `.range
 
 ## Appearance and interaction
 
-The value appears beside the label by default. Use `.show_value(false)` to hide it and `.color(...)` to change the fill. Attach `.on_change(|value, _, _| …)` to receive changes while the user moves the slider.
+The value appears beside the label by default. Use `.show_value(false)` to hide it and `.color(...)` to change the fill. `.lens_scale(...)` sets the size of the lens while the thumb is held: 1, the default, is the full lens; lower values, down to 0.57, where it is no taller than the thumb at rest, open a smaller one for a tight toolbar or a sidebar, and its bend, rim and shadow shrink with it. Attach `.on_change(|value, _, _| …)` to receive changes while the user moves the slider.
 
 Drag the thumb to adjust the value or click the track to jump to a position. When focused, arrow keys move by one step and **Page Up** or **Page Down** moves by one tenth of the range.
